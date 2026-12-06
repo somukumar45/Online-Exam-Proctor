@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Student Examination Portal</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 20px; user-select: none; }
+    .container { max-width: 780px; margin: 25px auto; background: #1e293b; padding: 30px; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
+    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 15px; }
+    .form-group { margin-bottom: 14px; }
+    label { display: block; margin-bottom: 5px; color: #cbd5e1; font-size: 14px; }
+    input[type="text"], input[type="date"], select { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: white; font-size: 15px; }
+    button { background: #2563eb; color: white; border: none; padding: 12px 22px; border-radius: 8px; cursor: pointer; font-size: 16px; font-weight: 600; }
+    button:hover { background: #1d4ed8; }
+    .proctor-box { position: fixed; bottom: 20px; right: 20px; width: 220px; background: #020617; border: 2px solid #38bdf8; border-radius: 10px; padding: 8px; text-align: center; z-index: 50; }
+    video { width: 100%; border-radius: 6px; }
+    .alert-banner { background: #dc2626; color: white; padding: 12px; border-radius: 8px; margin: 15px 0; display: none; font-weight: bold; }
+    .question { background: #334155; padding: 15px; border-radius: 8px; margin-bottom: 15px; }
+    .preview-wrap { margin-top: 15px; display: none; text-align: center; }
+    .preview-wrap video { width: 260px; border: 2px solid #38bdf8; }
+    #blockedOverlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.96); z-index: 9999; display: none; align-items: center; justify-content: center; text-align: center; padding: 20px; }
+    .blocked-card { background: #450a0a; border: 2px solid #ef4444; padding: 35px; border-radius: 14px; max-width: 500px; }
+  </style>
+</head>
+<body>
+
+<div id="blockedOverlay">
+  <div class="blocked-card">
+    <h1 style="color:#f87171; margin-top:0;">🚫 Exam Suspended by Proctor</h1>
+    <p style="font-size:17px;">The Administrator has temporarily <b>BLOCKED</b> your test session due to rule violations.</p>
+    <p style="color:#fca5a5;">Please stay in front of your webcam. Your exam will automatically resume if the Proctor unblocks your session.</p>
+  </div>
+</div>
+
+<!-- STEP 1: Student Login Page -->
+<div class="container" id="login-screen" style="max-width: 480px;">
+  <h2 style="margin-top:0;">Student Examination Login</h2>
+  <p style="color:#94a3b8; font-size:14px;">Select your University/College and scheduled exam, then enter valid candidate details.</p>
+  <div class="alert-banner" id="loginError"></div>
+
+  <div class="form-group">
+    <label>University / College</label>
+    <select id="orgSelect" onchange="filterExamsByOrg()">
+      {% for o in orgs %}
+      <option value="{{ o.org_name }}">{{ o.org_name }} ({{ o.org_code }})</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div class="form-group">
+    <label>Scheduled Exam</label>
+    <select id="examSelect">
+      {% for e in exams %}
+      <option value="{{ e.id }}" data-title="{{ e.exam_title }}" data-org="{{ e.org_name }}" data-dur="{{ e.duration_mins }}">
+        {{ e.exam_title }} — {{ e.exam_date }} ({{ e.duration_mins }} mins)
+      </option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div class="form-group">
+    <label>Full Name</label>
+    <input type="text" id="studentName" placeholder="e.g. Somu Kumar">
+  </div>
+  <div class="form-group">
+    <label>Student ID / Roll Number</label>
+    <input type="text" id="studentId" placeholder="e.g. 24SCSE1010969">
+  </div>
+  <div class="form-group">
+    <label>Date of Birth (Must be valid, age 15+)</label>
+    <input type="date" id="studentDob" min="1950-01-01" max="2011-12-31">
+  </div>
+  <button style="width:100%;" onclick="loginStudent()">Proceed to Exam Instructions →</button>
+
+  <hr style="border-color:#334155; margin:20px 0;">
+  <button style="width:100%; background:#334155;" onclick="checkOfficialResult()">Check Official Result Status</button>
+  <div id="resultLookupBox" style="margin-top:12px; display:none; padding:12px; border-radius:8px; background:#0f172a;"></div>
+</div>
+
+<!-- STEP 2: Instructions & Pre-Exam Camera Verification -->
+<div class="container" id="verify-screen" style="display:none;">
+  <h2 style="margin-top:0;">Exam Instructions & Camera Verification</h2>
+  <p id="welcomeBanner" style="color:#38bdf8; font-weight:bold;"></p>
+  <ul style="color:#cbd5e1; line-height:1.7;">
+    <li>Fullscreen mode is mandatory throughout the test.</li>
+    <li>Tab switching, minimizing, or copy-pasting is strictly prohibited.</li>
+    <li>Your face must remain clearly visible to the webcam at all times.</li>
+  </ul>
+  <button onclick="verifyAndStart()">Verify Camera & Start Exam</button>
+  <div class="alert-banner" id="preCheckAlert"></div>
+  <div class="preview-wrap" id="previewWrap">
+    <video id="previewCam" autoplay playsinline muted></video>
+  </div>
+</div>
+
+<!-- STEP 3: Active Exam Screen -->
+<div class="container" id="exam-screen" style="display:none;">
+  <div class="header">
+    <div>
+      <h3 id="activeExamTitle" style="margin:0;">Assessment</h3>
+      <small id="studentInfo" style="color:#94a3b8;"></small>
+    </div>
+    <div>
+      <span id="timer" style="font-size:20px; font-weight:bold; color:#38bdf8;">05:00</span> |
+      <span style="color:#f87171;">Violations: <b id="vCount">0</b>/5</span>
+    </div>
+  </div>
+
+  <div class="alert-banner" id="alertBanner"></div>
+
+  <form id="examForm" style="margin-top:20px;">
+    <div id="questionsContainer"></div>
+    <button type="button" onclick="submitExam()">Submit Exam</button>
+  </form>
+</div>
+
+<div class="proctor-box" id="camBox" style="display:none;">
+  <video id="webcam" autoplay playsinline muted></video>
+  <small id="camStatus" style="color:#4ade80;">● AI Proctoring Live</small>
+  <canvas id="canvas" width="320" height="240" style="display:none;"></canvas>
+</div>
+
+<script>
+let studentName = "", studentId = "", studentDob = "", orgName = "", examId = null, examTitle = "", violations = 0;
+let examActive = false, isBlocked = false, camStream = null;
+let timeLeft = 300;
+let monitorInterval, timerInterval, heartbeatInterval, nativeDetector = null;
+
+if ("FaceDetector" in window) {
+  try { nativeDetector = new FaceDetector({ fastMode: true, maxDetectedFaces: 5 }); } catch (e) { nativeDetector = null; }
+}
+
+function filterExamsByOrg() {
+  const selectedOrg = document.getElementById("orgSelect").value;
+  const examSelect = document.getElementById("examSelect");
+  let firstMatch = null;
+  Array.from(examSelect.options).forEach(opt => {
+    const match = opt.getAttribute("data-org") === selectedOrg;
+    opt.style.display = match ? "block" : "none";
+    if (match && !firstMatch) firstMatch = opt;
+  });
+  examSelect.value = firstMatch ? firstMatch.value : "";
+}
+filterExamsByOrg();
+
+async function loginStudent() {
+  orgName = document.getElementById("orgSelect").value;
+  const examOpt = document.getElementById("examSelect").selectedOptions[0];
+  examId = examOpt ? parseInt(examOpt.value, 10) : null;
+  examTitle = examOpt ? examOpt.getAttribute("data-title") : "";
+  const durationMins = examOpt ? parseInt(examOpt.getAttribute("data-dur") || "5", 10) : 5;
+
+  studentName = document.getElementById("studentName").value.trim();
+  studentId = document.getElementById("studentId").value.trim();
+  studentDob = document.getElementById("studentDob").value.trim();
+  const errBox = document.getElementById("loginError");
+  errBox.style.display = "none";
+
+  const res = await fetch("/api/student-login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      org_name: orgName,
+      exam_id: examId,
+      exam_title: examTitle,
+      duration_mins: durationMins,
+      student_name: studentName,
+      student_id: studentId,
+      dob: studentDob
+    })
+  });
+  const data = await res.json();
+  if (!data.ok) {
+    errBox.innerText = "⚠️ " + data.error;
+    errBox.style.display = "block";
+    return;
+  }
+
+  // Render dynamic questions fetched for this University/College Exam
+  document.getElementById("questionsContainer").innerHTML = data.questions.map((q, idx) => `
+    <div class="question">
+      <p><b>${idx + 1}. ${q.q}</b></p>
+      ${q.options.map(opt => `
+        <label style="display:block; margin:6px 0; color:#f8fafc;">
+          <input type="radio" name="q_${q.id}" value="${opt}"> ${opt}
+        </label>
+      `).join("")}
+    </div>
+  `).join("");
+
+  timeLeft = durationMins * 60;
+  document.getElementById("login-screen").style.display = "none";
+  document.getElementById("verify-screen").style.display = "block";
+  document.getElementById("welcomeBanner").innerText = `${orgName} | ${examTitle} — Candidate: ${studentName} (${studentId})`;
+}
+
+async function checkOfficialResult() {
+  const sid = document.getElementById("studentId").value.trim();
+  const dob = document.getElementById("studentDob").value.trim();
+  const box = document.getElementById("resultLookupBox");
+  if (!sid || !dob) return alert("Enter Student ID and valid Date of Birth above.");
+
+  const res = await fetch("/api/check-result", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ student_id: sid, dob: dob })
+  });
+  const data = await res.json();
+  box.style.display = "block";
+  if (!data.ok) {
+    box.innerHTML = `<span style="color:#f87171;">${data.error}</span>`;
+    return;
+  }
+  const s = data.submission;
+  if (s.result_status === "SUSPENDED") {
+    box.innerHTML = `<b style="color:#ef4444;">🚫 RESULT BLOCKED / SUSPENDED BY ADMIN</b><br><small>Violations: ${s.violations_count}. Contact ${s.org_name} Exam Cell.</small>`;
+  } else {
+    box.innerHTML = `<b style="color:#4ade80;">✅ RESULT PUBLISHED (${s.org_name})</b><br>Name: ${s.student_name} | Score: <b>${s.score}/${s.total_questions}</b> | Violations: ${s.violations_count}`;
+  }
+}
+
+async function detectFaceState(videoEl) {
+  if (nativeDetector) {
+    try {
+      const faces = await nativeDetector.detect(videoEl);
+      if (faces.length === 0) return "NO_FACE";
+      if (faces.length > 1) return "MULTIPLE_FACES";
+      return "OK";
+    } catch (e) { nativeDetector = null; }
+  }
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+  const frame = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+
+  let skinPixels = 0, totalBrightness = 0;
+  const totalPixels = canvas.width * canvas.height;
+
+  for (let i = 0; i < frame.length; i += 4) {
+    const r = frame[i], g = frame[i + 1], b = frame[i + 2];
+    const y  = 0.299 * r + 0.587 * g + 0.114 * b;
+    const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+    const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+    totalBrightness += y;
+    if (y > 45 && cb >= 75 && cb <= 132 && cr >= 130 && cr <= 180) skinPixels++;
+  }
+
+  const avgBrightness = totalBrightness / totalPixels;
+  const skinRatio = skinPixels / totalPixels;
+
+  if (avgBrightness < 28) return "CAMERA_COVERED";
+  if (skinRatio < 0.008) return "NO_FACE";
+  if (skinRatio > 0.48) return "MULTIPLE_FACES";
+  return "OK";
+}
+
+async function verifyAndStart() {
+  const preAlert = document.getElementById("preCheckAlert");
+  preAlert.style.display = "none";
+
+  if (!camStream) {
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({ video: true });
+      const preview = document.getElementById("previewCam");
+      preview.srcObject = camStream;
+      document.getElementById("previewWrap").style.display = "block";
+      await new Promise(r => setTimeout(r, 800));
+    } catch (err) {
+      preAlert.innerText = "⚠️ Webcam Permission Denied. Please enable camera to start.";
+      preAlert.style.display = "block";
+      return;
+    }
+  }
+
+  const status = await detectFaceState(document.getElementById("previewCam"));
+  if (status === "NO_FACE" || status === "CAMERA_COVERED") {
+    preAlert.innerText = "🚫 No Face Detected (Exam Start Blocked). Position your face in front of the camera and try again.";
+    preAlert.style.display = "block";
+    return;
+  }
+  if (status === "MULTIPLE_FACES") {
+    preAlert.innerText = "🚫 Multiple Faces Detected (Exam Start Blocked). Ensure only one student is visible.";
+    preAlert.style.display = "block";
+    return;
+  }
+
+  document.getElementById("webcam").srcObject = camStream;
+  if (document.documentElement.requestFullscreen) {
+    document.documentElement.requestFullscreen().catch(() => {});
+  }
+
+  document.getElementById("verify-screen").style.display = "none";
+  document.getElementById("exam-screen").style.display = "block";
+  document.getElementById("camBox").style.display = "block";
+  document.getElementById("activeExamTitle").innerText = `${orgName} — ${examTitle}`;
+  document.getElementById("studentInfo").innerText = `${studentName} | ID: ${studentId} | DOB: ${studentDob}`;
+  examActive = true;
+
+  timerInterval = setInterval(() => {
+    if (isBlocked) return;
+    timeLeft--;
+    const m = String(Math.floor(timeLeft / 60)).padStart(2, '0');
+    const s = String(timeLeft % 60).padStart(2, '0');
+    document.getElementById("timer").innerText = `${m}:${s}`;
+    if (timeLeft <= 0) submitExam(true);
+  }, 1000);
+
+  monitorInterval = setInterval(analyzeWebcam, 3000);
+  heartbeatInterval = setInterval(checkAdminStatus, 2500);
+}
+
+async function checkAdminStatus() {
+  if (!examActive) return;
+  const res = await fetch("/api/heartbeat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ student_id: studentId, violations })
+  });
+  const data = await res.json();
+  if (data.status === "BLOCKED") {
+    isBlocked = true;
+    document.getElementById("blockedOverlay").style.display = "flex";
+  } else {
+    isBlocked = false;
+    document.getElementById("blockedOverlay").style.display = "none";
+  }
+}
+
+function captureSnapshot() {
+  const video = document.getElementById("webcam");
+  const canvas = document.getElementById("canvas");
+  canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.7);
+}
+
+function triggerViolation(type, details, includePhoto = false) {
+  if (!examActive || isBlocked) return;
+  violations++;
+  document.getElementById("vCount").innerText = violations;
+  const banner = document.getElementById("alertBanner");
+  banner.innerText = `⚠️ WARNING (${violations}/5): ${details}`;
+  banner.style.display = "block";
+
+  const image = includePhoto ? captureSnapshot() : "";
+  fetch("/api/log-event", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ student_id: studentId, event_type: type, details: details, image: image })
+  });
+
+  if (violations >= 5) {
+    alert("Maximum proctoring violations reached. Exam will auto-submit.");
+    submitExam(true);
+  }
+}
+
+async function analyzeWebcam() {
+  if (!examActive || isBlocked) return;
+  const video = document.getElementById("webcam");
+  if (video.readyState < 2) return;
+
+  const state = await detectFaceState(video);
+  if (state === "CAMERA_COVERED") triggerViolation("CAMERA_COVERED", "Webcam lens covered or obstructed.", true);
+  else if (state === "NO_FACE") triggerViolation("NO_FACE", "No face detected in webcam frame.", true);
+  else if (state === "MULTIPLE_FACES") triggerViolation("MULTIPLE_FACES", "Multiple faces detected in webcam frame.", true);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) triggerViolation("TAB_SWITCH", "Student switched browser tab or minimized window.", true);
+});
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement && examActive && !isBlocked) triggerViolation("FULLSCREEN_EXIT", "Student exited fullscreen mode.", false);
+});
+document.addEventListener("contextmenu", e => e.preventDefault());
+document.addEventListener("copy", e => { e.preventDefault(); triggerViolation("COPY_ATTEMPT", "Attempted to copy exam text.", false); });
+document.addEventListener("paste", e => { e.preventDefault(); triggerViolation("PASTE_ATTEMPT", "Attempted to paste text.", false); });
+
+async function submitExam(auto = false) {
+  if (!examActive) return;
+  examActive = false;
+  clearInterval(monitorInterval);
+  clearInterval(timerInterval);
+  clearInterval(heartbeatInterval);
+
+  const answers = {};
+  document.querySelectorAll("input[type=radio]:checked").forEach(el => {
+    answers[el.name.replace("q_", "")] = el.value;
+  });
+
+  const res = await fetch("/api/submit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      student_name: studentName,
+      student_id: studentId,
+      dob: studentDob,
+      org_name: orgName,
+      exam_id: examId,
+      exam_title: examTitle,
+      answers,
+      violations
+    })
+  });
+  const result = await res.json();
+  const pct = result.total > 0 ? Math.round((result.score / result.total) * 100) : 0;
+  const perf = pct >= 80 ? "Excellent" : pct >= 50 ? "Pass" : "Needs Improvement";
+
+  const statusHtml = result.result_status === "SUSPENDED"
+    ? `<p style="color:#f87171;"><b>Result Status:</b> SUSPENDED / WITHHELD FOR PROCTOR REVIEW (${violations} Violations)</p>`
+    : `<p><b>Score:</b> ${result.score} / ${result.total} (${pct}%)</p><p><b>Performance:</b> ${perf}</p>`;
+
+  document.body.innerHTML = `
+    <div class="container" style="text-align:center;">
+      <h2>Exam Submitted! (${auto ? "Auto-Submitted" : "Manual Submission"})</h2>
+      <p><b>Institution:</b> ${orgName} | <b>Exam:</b> ${examTitle}</p>
+      <p><b>Student:</b> ${studentName} (${studentId})</p>
+      ${statusHtml}
+      <p><b>Total Violations Recorded:</b> ${violations}</p>
+      <a href="/" style="color:#38bdf8;">Return to Student Login</a>
+    </div>`;
+}
+</script>
+</body>
+</html>

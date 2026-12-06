@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Admin Proctor Login</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+    .card { background: #1e293b; padding: 35px; border-radius: 12px; width: 380px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
+    input { width: 100%; box-sizing: border-box; padding: 11px; margin: 12px 0; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: white; font-size: 15px; }
+    button { width: 100%; background: #2563eb; color: white; border: none; padding: 12px; border-radius: 8px; cursor: pointer; font-size: 16px; font-weight: bold; }
+    .err { color: #f87171; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2 style="margin-top:0;">🛡️ Proctor Admin Portal</h2>
+    <p style="color:#94a3b8; font-size:14px;">Authorized personnel only. Enter admin password to monitor live exams.</p>
+    {% if error %}<p class="err">{{ error }}</p>{% endif %}
+    <form method="POST">
+      <input type="password" name="password" placeholder="Admin Password (admin123)" required>
+      <button type="submit">Login to Proctor Console</button>
+    </form>
+  </div>
+</body>
+</html>

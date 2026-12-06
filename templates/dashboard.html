@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Live Admin Proctor Console</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; padding: 25px; margin: 0; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+    .card { background: #1e293b; padding: 20px; border-radius: 10px; border: 1px solid #334155; margin-bottom: 20px; }
+    .card h3 { margin-top: 0; color: #38bdf8; }
+    .row-form { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+    select, input { padding: 9px 12px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: white; font-size: 14px; }
+    .filter-bar { background: #1e293b; padding: 15px; border-radius: 10px; margin-bottom: 20px; display: flex; flex-wrap: wrap; gap: 15px; align-items: center; border: 1px solid #334155; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 30px; background: #1e293b; border-radius: 8px; overflow: hidden; }
+    th, td { padding: 11px; border: 1px solid #334155; text-align: left; font-size: 14px; }
+    th { background: #020617; }
+    .badge-red { background: #dc2626; padding: 4px 10px; border-radius: 4px; font-size: 12px; font-weight: bold; }
+    .badge-green { background: #16a34a; padding: 4px 10px; border-radius: 4px; font-size: 12px; font-weight: bold; }
+    .badge-blue { background: #2563eb; padding: 4px 10px; border-radius: 4px; font-size: 12px; font-weight: bold; }
+    .btn-primary { background: #2563eb; color: white; border: none; padding: 9px 15px; border-radius: 6px; cursor: pointer; font-weight: bold; }
+    .btn-block { background: #dc2626; color: white; border: none; padding: 6px 11px; border-radius: 6px; cursor: pointer; font-weight: bold; }
+    .btn-unblock { background: #16a34a; color: white; border: none; padding: 6px 11px; border-radius: 6px; cursor: pointer; font-weight: bold; }
+    .btn-danger { background: #b91c1c; color: white; border: 1px solid #f87171; padding: 9px 15px; border-radius: 6px; cursor: pointer; font-weight: bold; }
+    img { width: 95px; border-radius: 6px; border: 1px solid #475569; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <h1 style="margin:0;">🛡️ University & Admin Proctor Console</h1>
+      <small style="color:#4ade80;">● Auto-syncing live student telemetry every 3 seconds</small>
+    </div>
+    <div style="display:flex; gap:15px; align-items:center;">
+      <button class="btn-danger" onclick="deleteAllImages()">🗑️ Delete All Stored Images</button>
+      <a href="/admin/logout" style="color:#f87171; font-weight:bold; text-decoration:none;">Logout</a>
+    </div>
+  </div>
+
+  <!-- 1 & 2: Register Organization & Schedule Exam -->
+  <div class="grid-2">
+    <div class="card" style="margin-bottom:0;">
+      <h3>🏛️ 1. Register University / College</h3>
+      <div class="row-form">
+        <input type="text" id="orgName" placeholder="University / College Name">
+        <input type="text" id="orgCode" placeholder="Code (e.g. GU-01)" style="width:120px;">
+        <select id="orgType">
+          <option value="University">University</option>
+          <option value="College">College</option>
+          <option value="Institute">Institute</option>
+        </select>
+        <button class="btn-primary" onclick="addOrganization()">+ Add Organization</button>
+      </div>
+      <div id="orgList" style="font-size:13px; color:#cbd5e1;"></div>
+    </div>
+
+    <div class="card" style="margin-bottom:0;">
+      <h3>📅 2. Schedule / Conduct Exam</h3>
+      <div class="row-form">
+        <select id="examOrgSelect"></select>
+        <input type="text" id="examTitle" placeholder="Exam Title (e.g. Data Structures)">
+        <input type="datetime-local" id="examDate">
+        <input type="number" id="examDuration" value="5" min="1" max="180" style="width:70px;" title="Duration (mins)">
+        <button class="btn-primary" onclick="scheduleExam()">+ Schedule Exam</button>
+      </div>
+      <div id="examScheduleList" style="font-size:13px; color:#cbd5e1;"></div>
+    </div>
+  </div>
+
+  <!-- 3: Manage Exam Questions (Add / Remove Questions per University Exam) -->
+  <div class="card">
+    <h3>📝 3. Manage Exam Questions (Add / Remove Questions)</h3>
+    <div class="row-form">
+      <select id="qExamSelect" onchange="renderQuestions()"></select>
+      <input type="text" id="qText" placeholder="Enter Question Text..." style="flex:1; min-width:260px;">
+    </div>
+    <div class="row-form">
+      <input type="text" id="opt1" placeholder="Option A" oninput="syncCorrectDropdown()">
+      <input type="text" id="opt2" placeholder="Option B" oninput="syncCorrectDropdown()">
+      <input type="text" id="opt3" placeholder="Option C" oninput="syncCorrectDropdown()">
+      <input type="text" id="opt4" placeholder="Option D" oninput="syncCorrectDropdown()">
+      <select id="correctAnsSelect">
+        <option value="">-- Select Correct Answer --</option>
+      </select>
+      <button class="btn-primary" onclick="addQuestion()">+ Add Question</button>
+    </div>
+
+    <table style="margin-top:12px; margin-bottom:0;">
+      <thead>
+        <tr>
+          <th>#</th><th>Institution & Exam</th><th>Question</th><th>Options</th><th>Correct Answer</th><th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="questionsBody"></tbody>
+    </table>
+  </div>
+
+  <!-- Filter Controls -->
+  <div class="filter-bar">
+    <b>🔍 Filter Students & Logs:</b>
+    <div>
+      <label>Violation Type: </label>
+      <select id="filterType" onchange="renderTables()">
+        <option value="ALL">All Violations</option>
+        <option value="CAMERA_COVERED">Blocked / Covered Camera</option>
+        <option value="TAB_SWITCH">Switched Browser Tab</option>
+        <option value="NO_FACE">No Face / Left Frame</option>
+        <option value="MULTIPLE_FACES">Multiple Faces</option>
+      </select>
+    </div>
+    <div>
+      <label>Min Violations: </label>
+      <select id="filterCount" onchange="renderTables()">
+        <option value="0">Any (0+)</option>
+        <option value="1">1 or more</option>
+        <option value="3">3 or more (High Risk)</option>
+        <option value="5">5 (Max Limit)</option>
+      </select>
+    </div>
+    <div>
+      <label>Result Status: </label>
+      <select id="filterResult" onchange="renderTables()">
+        <option value="ALL">All Results</option>
+        <option value="PUBLISHED">Published</option>
+        <option value="SUSPENDED">Suspended / Blocked</option>
+      </select>
+    </div>
+  </div>
+
+  <h2>Live Active Student Sessions (Real-Time Exam Control)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>University / College</th><th>Exam</th><th>Student Name</th><th>Student ID</th><th>DOB</th><th>Violations</th><th>Live Status</th><th>Live Action</th>
+      </tr>
+    </thead>
+    <tbody id="activeBody"></tbody>
+  </table>
+
+  <h2>Completed Exam Submissions (Post-Exam Result Control)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>University / College</th><th>Exam</th><th>Student Name</th><th>Student ID</th><th>DOB</th><th>Score</th><th>Violations</th><th>Rules Violated</th><th>Result Status</th><th>Result Action</th>
+      </tr>
+    </thead>
+    <tbody id="subBody"></tbody>
+  </table>
+
+  <h2>Violation Evidence Logs</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Timestamp</th><th>Student ID</th><th>Violation Type</th><th>Details</th><th>Webcam Evidence</th>
+      </tr>
+    </thead>
+    <tbody id="logsBody"></tbody>
+  </table>
+
+<script>
+let cachedData = { orgs: [], exams: [], questions: [], active: [], submissions: [], logs: [] };
+
+function syncCorrectDropdown() {
+  const opts = [
+    document.getElementById("opt1").value.trim(),
+    document.getElementById("opt2").value.trim(),
+    document.getElementById("opt3").value.trim(),
+    document.getElementById("opt4").value.trim()
+  ].filter(Boolean);
+  const sel = document.getElementById("correctAnsSelect");
+  const cur = sel.value;
+  sel.innerHTML = `<option value="">-- Select Correct Answer --</option>` +
+    opts.map(o => `<option value="${o}">${o}</option>`).join("");
+  if (opts.includes(cur)) sel.value = cur;
+}
+
+async function addQuestion() {
+  const exam_id = document.getElementById("qExamSelect").value;
+  const question_text = document.getElementById("qText").value.trim();
+  const opt1 = document.getElementById("opt1").value.trim();
+  const opt2 = document.getElementById("opt2").value.trim();
+  const opt3 = document.getElementById("opt3").value.trim();
+  const opt4 = document.getElementById("opt4").value.trim();
+  const correct_ans = document.getElementById("correctAnsSelect").value;
+
+  const res = await fetch("/api/admin/add-question", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ exam_id, question_text, opt1, opt2, opt3, opt4, correct_ans })
+  });
+  const data = await res.json();
+  if (!data.ok) return alert(data.error);
+
+  document.getElementById("qText").value = "";
+  document.getElementById("opt1").value = "";
+  document.getElementById("opt2").value = "";
+  document.getElementById("opt3").value = "";
+  document.getElementById("opt4").value = "";
+  syncCorrectDropdown();
+  fetchLiveData();
+}
+
+async function deleteQuestion(qId) {
+  if (!confirm("Remove this question from the exam?")) return;
+  await fetch("/api/admin/delete-question", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question_id: qId })
+  });
+  fetchLiveData();
+}
+
+async function addOrganization() {
+  const org_name = document.getElementById("orgName").value.trim();
+  const org_code = document.getElementById("orgCode").value.trim();
+  const org_type = document.getElementById("orgType").value;
+  const res = await fetch("/api/admin/add-org", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ org_name, org_code, org_type })
+  });
+  const data = await res.json();
+  if (!data.ok) return alert(data.error);
+  document.getElementById("orgName").value = "";
+  document.getElementById("orgCode").value = "";
+  fetchLiveData();
+}
+
+async function scheduleExam() {
+  const org_id = document.getElementById("examOrgSelect").value;
+  const exam_title = document.getElementById("examTitle").value.trim();
+  const exam_date = document.getElementById("examDate").value;
+  const duration_mins = document.getElementById("examDuration").value;
+  const res = await fetch("/api/admin/schedule-exam", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ org_id, exam_title, exam_date, duration_mins })
+  });
+  const data = await res.json();
+  if (!data.ok) return alert(data.error);
+  document.getElementById("examTitle").value = "";
+  fetchLiveData();
+}
+
+async function toggleExamStatus(examId, status) {
+  await fetch("/api/admin/toggle-exam-status", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ exam_id: examId, status })
+  });
+  fetchLiveData();
+}
+
+async function toggleBlock(studentId, targetStatus) {
+  await fetch("/api/admin/toggle-block", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ student_id: studentId, status: targetStatus })
+  });
+  fetchLiveData();
+}
+
+async function toggleResult(subId, newResultStatus) {
+  await fetch("/api/admin/toggle-result", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ submission_id: subId, result_status: newResultStatus })
+  });
+  fetchLiveData();
+}
+
+async function deleteAllImages() {
+  if (!confirm("Permanently delete all stored webcam snapshot images?")) return;
+  const res = await fetch("/api/admin/delete-images", { method: "POST" });
+  const data = await res.json();
+  alert(`Deleted ${data.deleted} snapshot image(s).`);
+  fetchLiveData();
+}
+
+function renderOrgAndExams() {
+  const orgSel = document.getElementById("examOrgSelect");
+  const prevOrg = orgSel.value;
+  orgSel.innerHTML = cachedData.orgs.map(o => `<option value="${o.id}">${o.org_name} (${o.org_code})</option>`).join("");
+  if (prevOrg) orgSel.value = prevOrg;
+
+  const qExamSel = document.getElementById("qExamSelect");
+  const prevExam = qExamSel.value;
+  qExamSel.innerHTML = cachedData.exams.map(e => `<option value="${e.id}">${e.org_name} — ${e.exam_title}</option>`).join("");
+  if (prevExam) qExamSel.value = prevExam;
+
+  document.getElementById("orgList").innerHTML = cachedData.orgs
+    .map(o => `• <b>${o.org_name}</b> [${o.org_type} - ${o.org_code}]`).join("<br>");
+
+  document.getElementById("examScheduleList").innerHTML = cachedData.exams
+    .map(e => {
+      const btn = e.status === "LIVE"
+        ? `<button class="btn-block" style="padding:2px 8px; font-size:11px;" onclick="toggleExamStatus(${e.id}, 'CLOSED')">Close Exam</button>`
+        : `<button class="btn-unblock" style="padding:2px 8px; font-size:11px;" onclick="toggleExamStatus(${e.id}, 'LIVE')">Conduct Live</button>`;
+      return `• <b>${e.exam_title}</b> (${e.org_name}) — ${e.exam_date} [${e.duration_mins}m] <b>[${e.status}]</b> ${btn}`;
+    }).join("<br>");
+}
+
+function renderQuestions() {
+  const selectedExamId = parseInt(document.getElementById("qExamSelect").value || "0", 10);
+  const filtered = cachedData.questions.filter(q => !selectedExamId || q.exam_id === selectedExamId);
+
+  document.getElementById("questionsBody").innerHTML = filtered.map((q, idx) => `
+    <tr>
+      <td>${idx + 1}</td>
+      <td><b>${q.org_name}</b><br><small>${q.exam_title}</small></td>
+      <td>${q.question_text}</td>
+      <td><small>A) ${q.opt1} | B) ${q.opt2} | C) ${q.opt3} | D) ${q.opt4}</small></td>
+      <td><span class="badge-green">${q.correct_ans}</span></td>
+      <td><button class="btn-block" onclick="deleteQuestion(${q.id})">Remove</button></td>
+    </tr>
+  `).join("") || `<tr><td colspan="6">No questions added for this exam yet. Add one above!</td></tr>`;
+}
+
+function renderTables() {
+  const typeFilter = document.getElementById("filterType").value;
+  const minCount = parseInt(document.getElementById("filterCount").value, 10);
+  const resFilter = document.getElementById("filterResult").value;
+
+  document.getElementById("activeBody").innerHTML = cachedData.active
+    .filter(s => s.violations >= minCount)
+    .map(s => {
+      let badge = `<span class="badge-green">ACTIVE</span>`;
+      if (s.status === "BLOCKED") badge = `<span class="badge-red">BLOCKED</span>`;
+      if (s.status === "SUBMITTED") badge = `<span class="badge-blue">SUBMITTED</span>`;
+
+      let actionBtn = s.status === "BLOCKED"
+        ? `<button class="btn-unblock" onclick="toggleBlock('${s.student_id}', 'ACTIVE')">Unblock Exam</button>`
+        : `<button class="btn-block" onclick="toggleBlock('${s.student_id}', 'BLOCKED')">Block Exam</button>`;
+
+      return `<tr>
+        <td>${s.org_name || 'N/A'}</td>
+        <td>${s.exam_title || 'N/A'}</td>
+        <td>${s.student_name}</td>
+        <td>${s.student_id}</td>
+        <td>${s.dob}</td>
+        <td><b>${s.violations}</b> / 5</td>
+        <td>${badge}</td>
+        <td>${s.status === 'SUBMITTED' ? 'Completed' : actionBtn}</td>
+      </tr>`;
+    }).join("") || `<tr><td colspan="8">No matching active sessions.</td></tr>`;
+
+  document.getElementById("subBody").innerHTML = cachedData.submissions
+    .filter(s => s.violations_count >= minCount)
+    .filter(s => typeFilter === "ALL" || (s.event_types && s.event_types.includes(typeFilter)))
+    .filter(s => resFilter === "ALL" || s.result_status === resFilter)
+    .map(s => {
+      const isSuspended = s.result_status === "SUSPENDED";
+      const statusBadge = isSuspended
+        ? `<span class="badge-red">SUSPENDED</span>`
+        : `<span class="badge-green">PUBLISHED</span>`;
+
+      const resultBtn = isSuspended
+        ? `<button class="btn-unblock" onclick="toggleResult(${s.id}, 'PUBLISHED')">Release Result</button>`
+        : `<button class="btn-block" onclick="toggleResult(${s.id}, 'SUSPENDED')">Suspend Result</button>`;
+
+      return `<tr>
+        <td>${s.org_name || 'N/A'}</td>
+        <td>${s.exam_title || 'N/A'}</td>
+        <td>${s.student_name}</td>
+        <td>${s.student_id}</td>
+        <td>${s.dob}</td>
+        <td><b>${s.score} / ${s.total_questions}</b></td>
+        <td><b>${s.violations_count}</b></td>
+        <td><small>${(s.event_types && s.event_types.length) ? s.event_types.join(", ") : "None"}</small></td>
+        <td>${statusBadge}</td>
+        <td>${resultBtn}</td>
+      </tr>`;
+    }).join("") || `<tr><td colspan="10">No matching submissions found.</td></tr>`;
+
+  document.getElementById("logsBody").innerHTML = cachedData.logs
+    .filter(l => typeFilter === "ALL" || l.event_type === typeFilter)
+    .map(l => `
+      <tr>
+        <td>${l.timestamp}</td>
+        <td>${l.student_id}</td>
+        <td><b>${l.event_type}</b></td>
+        <td>${l.details}</td>
+        <td>${l.snapshot_path ? `<img src="/static/${l.snapshot_path}">` : 'Image Deleted / None'}</td>
+      </tr>
+    `).join("") || `<tr><td colspan="5">No matching logs found.</td></tr>`;
+}
+
+async function fetchLiveData() {
+  const res = await fetch("/api/admin/live-data");
+  if (!res.ok) return;
+  cachedData = await res.json();
+  renderOrgAndExams();
+  renderQuestions();
+  renderTables();
+}
+
+fetchLiveData();
+setInterval(fetchLiveData, 3000);
+</script>
+</body>
+</html>
